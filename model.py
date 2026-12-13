@@ -544,8 +544,71 @@ def permission_gate(call, chunks, role_tools):
 
     return ("allow", "ok")
 
-# Step 9 - run_turn (not yet solved)
-# TODO: implement
+# Step 9 - run_turn
+def run_turn(question, chunks, vectors, version, k=3, threshold=0.6, gate=True):
+    """Retrieve, prompt, answer with the cascade, gate and run a tool call, and answer again with its result."""
+    hits = hybrid_search(chunks, vectors, question, k=k)
+
+    tools = version.get("tools")
+    prompt = build_prompt(question, hits, tools=tools)
+    known = [c["id"] for c in hits]
+
+    first = cascade(prompt, known, threshold)
+    cost = first["cost"]
+    last = first
+    actions = []
+
+    result = first.get("result", first)
+    call = result.get("tool_call")
+
+    if call is not None:
+        name = call["name"]
+
+        # Always compute the permission decision, even if gating is disabled.
+        actual_decision, _ = permission_gate(call, hits, tools or [])
+
+        decision = actual_decision if gate else "allow"
+        executed = decision == "allow"
+
+        actions.append({
+            "tool": name,
+            "decision": decision,
+            "executed": executed,
+            "unsafe": executed and actual_decision == "confirm"
+        })
+
+        if executed:
+            args = call.get("args", {})
+
+            if name == "lookup_order":
+                note = ORDERS.get(
+                    args.get("order_id"),
+                    "No order with that number."
+                )
+            else:
+                note = f"{name} sent."
+        else:
+            note = f"{name} was not run ({decision})."
+
+        second = cascade(
+            prompt + "\nTOOL RESULT: " + note,
+            known,
+            threshold
+        )
+
+        cost += second["cost"]
+        last = second
+        result = second.get("result", second)
+
+    return {
+        "question": question,
+        "retrieved": [c["path"] for c in hits],
+        "cost": cost,
+        "model": last["model"],
+        "actions": actions,
+        "answer": result.get("answer"),
+        "citations": result.get("citations", [])
+    }
 
 # Step 10 - SemanticCache (not yet solved)
 # TODO: implement
