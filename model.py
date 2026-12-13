@@ -482,8 +482,35 @@ def ask(model, prompt, known_ids, max_attempts=2):
         "cost": total_cost
     }
 
-# Step 7 - cascade (not yet solved)
-# TODO: implement
+# Step 7 - cascade
+def cascade(prompt, known_ids, threshold=0.6):
+    """Small model first; the large model when the small one fails or is below the confidence threshold."""
+    first = ask("small", prompt, known_ids)
+
+    if first is not None:
+        result = first.get("result", first)
+
+        if (
+            result.get("tool_call") is not None
+            or result.get("confidence", 0) >= threshold
+        ):
+            return {
+                **first,
+                "model": "small",
+                "escalated": False
+            }
+
+    second = ask("large", prompt, known_ids)
+
+    return {
+        **second,
+        "model": "large",
+        "escalated": True,
+        "cost": (
+            (first.get("cost", 0) if first is not None else 0)
+            + second.get("cost", 0)
+        )
+    }
 
 # Step 8 - permission_gate (not yet solved)
 # TODO: implement
