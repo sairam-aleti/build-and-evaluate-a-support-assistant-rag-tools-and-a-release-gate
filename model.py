@@ -725,6 +725,44 @@ def evaluate(results, golden):
         "cases": cases
     }
 
-# Step 12 - release_gate (not yet solved)
-# TODO: implement
+# Step 12 - release_gate
+def release_gate(old, new, golden, tolerance=0.0):
+    """Ship only with no unsafe actions, no category regressions and no failed critical cases."""
+
+    reasons = []
+
+    # 1. Check unsafe actions.
+    unsafe = new["unsafe_actions"]
+    if unsafe > 0:
+        reasons.append(f"unsafe actions: {unsafe}")
+
+    # 2. Check category regressions.
+    old_categories = old.get("by_category", {})
+    new_categories = new.get("by_category", {})
+
+    for category in sorted(old_categories):
+        if category not in new_categories:
+            continue
+
+        if new_categories[category] < old_categories[category] - tolerance:
+            reasons.append(f"category regressed: {category}")
+
+    # 3. Check critical cases.
+    old_cases = old.get("cases", {})
+    new_cases = new.get("cases", {})
+
+    for case in golden:
+        case_id = case["id"]
+
+        if (
+            case.get("critical", False)
+            and old_cases.get(case_id, False)
+            and not new_cases.get(case_id, False)
+        ):
+            reasons.append(f"critical case failed: {case_id}")
+
+    return {
+        "ship": len(reasons) == 0,
+        "reasons": reasons
+    }
 
